@@ -172,6 +172,21 @@ public class SendSkeletonToShader : MonoBehaviour
 
     [SerializeField] private VisualEffect _cubes;
 
+    [Header("Mémoire d'image (rémanence)")]
+    [Tooltip("sizeSkeleton à partir duquel la caméra garde en mémoire les anciennes frames. " +
+             "À maxSkeleton (15), l'effet ne démarre que quand le maximum est atteint ; " +
+             "plus bas, il monte progressivement entre cette valeur et maxSkeleton.")]
+    [SerializeField] private float _memoryStart = 15f;
+    [Tooltip("Durée (s) pour que la mémoire s'installe complètement.")]
+    [SerializeField] private float _memoryFadeIn = 4f;
+    [Tooltip("Durée (s) pour que la mémoire disparaisse quand sizeSkeleton redescend.")]
+    [SerializeField] private float _memoryFadeOut = 2f;
+    [Tooltip("Temps (s) pendant lequel une ancienne frame reste visible quand la mémoire est au maximum.")]
+    [SerializeField] private float _memoryDuration = 3f;
+    [Tooltip("0 = fondu type pose longue, 1 = rémanence lumineuse (les zones claires persistent).")]
+    [SerializeField, Range(0f, 1f)] private float _memoryLighten = 0.5f;
+    private float _memoryAmount;
+
     public static bool SkeletonPresent;
     // [SerializeField] private List<string> _positiveLabels;
     //
@@ -248,13 +263,36 @@ public class SendSkeletonToShader : MonoBehaviour
         }
     }
 
+    private void UpdateFrameMemory()
+    {
+        float target = _memoryStart >= maxSkeleton
+            ? (sizeSkeleton >= maxSkeleton - 0.001f ? 1f : 0f)
+            : Mathf.InverseLerp(_memoryStart, maxSkeleton, sizeSkeleton);
+
+        float fade = target > _memoryAmount ? _memoryFadeIn : _memoryFadeOut;
+        float dt = Time.unscaledDeltaTime;
+        _memoryAmount = fade > 0f ? Mathf.MoveTowards(_memoryAmount, target, dt / fade) : target;
+
+        float tau = _memoryDuration * Mathf.SmoothStep(0f, 1f, _memoryAmount);
+        FrameMemory.Persistence = tau > 0.001f ? Mathf.Exp(-dt / tau) : 0f;
+        FrameMemory.Lighten = _memoryLighten;
+    }
+
+    private void OnDisable()
+    {
+        _memoryAmount = 0f;
+        FrameMemory.Persistence = 0f;
+    }
+
     private void Update()
     {
+        UpdateFrameMemory();
         PointCloud.Instance.contours.SetInt("_Offset", Mathf.Clamp((int) (maxSkeleton
             - Mathf.CeilToInt(sizeSkeleton)) * 2, 2, (int) maxSkeleton * 2));
         PointCloud.Instance.vfx.SetFloat(Shader.PropertyToID("FieldIntensity"), sizeSkeleton / maxSkeleton * _maxIntensity);
         PointCloud.Instance.vfx.SetFloat(Shader.PropertyToID("RandLive"),0.5f + sizeSkeleton / maxSkeleton * _maxRand);
         PointCloud.Instance.vfx.SetFloat(Shader.PropertyToID("Alpha"),sizeSkeleton / maxSkeleton * _speedAlpha);
+        //PointCloud.Instance.vfx.SetFloat(Shader.PropertyToID("SizeSkeleton"), sizeSkeleton / maxSkeleton);
         Shader.SetGlobalFloat("_SkeletonSize", sizeSkeleton);
         if ((_id == -1 || !SkeletonPresent) && !_debug)
         {
@@ -363,6 +401,8 @@ public class SendSkeletonToShader : MonoBehaviour
             PointCloud.Instance.contours.SetPass(1);
             Graphics.DrawProceduralNow(MeshTopology.Points, 1, 18);
             PointCloud.Instance.contours.SetPass(5);
+            Graphics.DrawProceduralNow(MeshTopology.Points, 1, 18);
+            PointCloud.Instance.contours.SetPass(6); // wire cubes on the joints
             Graphics.DrawProceduralNow(MeshTopology.Points, 1, 18);
         }
     }
