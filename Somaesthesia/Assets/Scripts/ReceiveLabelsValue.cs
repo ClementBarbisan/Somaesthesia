@@ -45,18 +45,19 @@ public class ReceiveLabelsValue : MonoBehaviour
 
     private void Start()
     {
-       
+        // Start listening before launching the exe: it tries to connect only once, at startup.
+        localAdd = IPAddress.Parse(connectionIP);
+        listener = new TcpListener(localAdd, connectionPort);
+        listener.Start();
+
         ThreadStart ts = new ThreadStart(GetInfo);
         mThread = new Thread(ts);
         mThread.Start();
-        _clientTcp.enabled = true;
+        _clientTcp.Launch();
     }
 
     void GetInfo()
     {
-        localAdd = IPAddress.Parse(connectionIP);
-        listener = new TcpListener(localAdd, connectionPort);
-        listener.Start();
         client = listener.AcceptTcpClient();
         while (!client.Connected)
         {
